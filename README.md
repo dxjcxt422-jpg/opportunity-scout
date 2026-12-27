@@ -9,14 +9,22 @@ It takes a short profile — role, skills, weekly hours and a hard entry-fee lim
 The Tavily credential stays outside the Sprite. Inside the Sprite, the app runs:
 
 ```bash
-sprite-env connectors find tavily --json
+sprite-env connectors find tavily
 ```
 
-When the connector is connected, the app calls `connector.gateway_base_url` without an `Authorization` header. The gateway identifies the Sprite and attaches the credential. No API key is stored in this repository or in the Sprite filesystem.
+When the Tavily MCP connector is connected, the app reads `connector.gateway_base_url`, then calls the MCP `tavily_search` tool at `<gateway>/mcp` without an `Authorization` header. The gateway identifies the Sprite and attaches the credential. No API key is stored in this repository or in the Sprite filesystem.
 
-Outside a Sprite, the app clearly falls back to sample data so reviewers can still try the interface and scoring logic.
+Outside a Sprite, the app clearly falls back to curated sample data so reviewers can still try the interface and scoring logic. On the Sprite, live Tavily results are merged with curated leads, de-duplicated, cached for six hours to protect search credits, and labelled by source and confidence.
 
 Live demo: https://opportunity-scout-caoe7.sprites.app
+
+## What the demo shows
+
+- A student profile with a hard no-entry-fee rule.
+- Live Tavily search through a Sprites connector, plus curated contest leads.
+- Pursue / Consider / Skip verdicts with reasons, warnings and next-step checklists.
+- Persistent approve/skip decisions stored on the Sprite.
+- A monthly Sprite spend limit and a six-hour search cache to keep costs bounded.
 
 ## Run locally
 

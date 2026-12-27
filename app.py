@@ -60,7 +60,7 @@ SAMPLES = [
         eligibility="developers everywhere",
         effort_hours=12,
         skills="Linux, web apps, AI agents",
-        source="sample",
+        source="curated",
         notes="Build a personal agent on a Sprite with one connector.",
     ),
     Opportunity(
@@ -72,7 +72,7 @@ SAMPLES = [
         eligibility="college students",
         effort_hours=20,
         skills="web apps, Python, presentation",
-        source="sample",
+        source="curated",
         notes="Student-life project, public GitHub repo and demo video.",
     ),
     Opportunity(
@@ -84,7 +84,7 @@ SAMPLES = [
         eligibility="adults, solo or teams",
         effort_hours=16,
         skills="Python, algorithms, performance",
-        source="sample",
+        source="curated",
         notes="AI agents race to make slow-language programs fast.",
     ),
     Opportunity(
@@ -96,7 +96,7 @@ SAMPLES = [
         eligibility="open",
         effort_hours=6,
         skills="Python, algorithms",
-        source="sample",
+        source="curated",
         notes="Small prize pool and an entry fee: a useful negative example.",
     ),
 ]
@@ -112,7 +112,7 @@ def parse_date(value: str) -> date | None:
 def score(opportunity: Opportunity, profile: Profile, today: date | None = None) -> dict:
     today = today or datetime.now(timezone.utc).date()
     deadline = parse_date(opportunity.deadline)
-    days_left = (deadline - today).days if deadline else -1
+    days_left = (deadline - today).days if deadline else None
     profile_skills = {s.strip().lower() for s in profile.skills.split(",") if s.strip()}
     wanted_skills = {s.strip().lower() for s in opportunity.skills.split(",") if s.strip()}
     overlap = sorted(profile_skills & wanted_skills)
@@ -130,7 +130,9 @@ def score(opportunity: Opportunity, profile: Profile, today: date | None = None)
         points -= 35
         warnings.append(f"entry fee ${opportunity.entry_fee_usd:g} exceeds your limit")
 
-    if days_left < 0:
+    if days_left is None:
+        warnings.append("deadline not verified yet")
+    elif days_left < 0:
         points -= 60
         warnings.append("deadline has passed")
     elif days_left <= 7:
@@ -177,11 +179,13 @@ def score(opportunity: Opportunity, profile: Profile, today: date | None = None)
         reasons.append("eligibility looks plausible; verify before applying")
 
     verdict = "Pursue" if points >= 65 else "Consider" if points >= 45 else "Skip"
+    confidence = "high" if opportunity.source == "curated" else "medium" if deadline and opportunity.prize_usd else "low"
     return {
         **asdict(opportunity),
         "score": max(0, min(100, points)),
         "verdict": verdict,
         "days_left": days_left,
+        "confidence": confidence,
         "reasons": reasons,
         "warnings": warnings,
         "checklist": [
@@ -352,9 +356,14 @@ def scout(profile: Profile) -> dict:
                 "opportunities": [asdict(item) for item in live],
             }
             save_state(state)
-    seen = {item.url for item in live}
-    opportunities = [*live, *(item for item in SAMPLES if item.url not in seen)] if live else SAMPLES
-    ranked = sorted((score(item, profile) for item in opportunities), key=lambda x: x["score"], reverse=True)
+    opportunities = [*live, *SAMPLES] if live else SAMPLES
+    unique: dict[str, Opportunity] = {}
+    for item in opportunities:
+        key = re.sub(r"[^a-z0-9]+", " ", item.title.lower()).strip()[:64] or item.url
+        existing = unique.get(key)
+        if existing is None or (existing.source != "curated" and item.source == "curated"):
+            unique[key] = item
+    ranked = sorted((score(item, profile) for item in unique.values()), key=lambda x: x["score"], reverse=True)
     for item in ranked:
         item["decision"] = state.setdefault("decisions", {}).get(item["url"], "undecided")
     return {
@@ -362,50 +371,86 @@ def scout(profile: Profile) -> dict:
         "connector_status": connector_status,
         "mode": "live + curated" if live else "sample",
         "generated_at": datetime.now(timezone.utc).isoformat(),
+        "summary": {
+            "total": len(ranked),
+            "pursue": sum(item["verdict"] == "Pursue" for item in ranked),
+            "consider": sum(item["verdict"] == "Consider" for item in ranked),
+            "skip": sum(item["verdict"] == "Skip" for item in ranked),
+            "top_pick": ranked[0]["title"] if ranked else None,
+        },
         "opportunities": ranked,
     }
 
 
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Opportunity Scout</title>
+<title>Opportunity Scout — a Sprite agent for worthwhile contests</title>
+<meta name="description" content="A personal agent on a Fly.io Sprite that uses Tavily to find, reject and rank student-friendly contests.">
 <style>
-body{font-family:Inter,system-ui,sans-serif;margin:0;background:#10131a;color:#f4f1e8}
-main{max-width:980px;margin:auto;padding:42px 20px}h1{font-size:clamp(38px,7vw,72px);line-height:.95;margin:0}
-.lede{color:#c9c2b4;font-size:19px;max-width:720px}.badge{display:inline-block;border:1px solid #f2c14e;color:#f2c14e;border-radius:999px;padding:6px 11px}
-form,.card{background:#1a1f2b;border:1px solid #30384a;border-radius:20px;padding:22px;margin:20px 0}
-label{display:block;color:#c9c2b4;margin:12px 0 5px}input{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #46516a;background:#111622;color:white}
-button{background:#f2c14e;border:0;border-radius:999px;padding:12px 18px;font-weight:800;cursor:pointer;margin-top:16px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}.score{font-size:42px;color:#f2c14e;font-weight:900}
-a{color:#8fd3ff}.warn{color:#ffb4a2}.small{color:#aeb6c6;font-size:14px}li{margin:5px 0}
+*{box-sizing:border-box}body{font-family:Inter,ui-sans-serif,system-ui,sans-serif;margin:0;background:radial-gradient(900px 500px at 85% -10%,#27436f 0,transparent 60%),radial-gradient(700px 420px at -10% 20%,#3b275f 0,transparent 55%),#0d111c;color:#f6f1e7}
+main{max-width:1120px;margin:auto;padding:48px 20px 70px}.badge{display:inline-flex;gap:8px;align-items:center;border:1px solid #f2c14e;color:#f2c14e;border-radius:999px;padding:7px 12px;font-size:13px;font-weight:700;letter-spacing:.02em}
+h1{font-size:clamp(44px,8vw,84px);line-height:.92;margin:18px 0 14px;letter-spacing:-.04em}.lede{color:#d6cfbf;font-size:20px;line-height:1.55;max-width:780px}
+.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:28px 0}.how div{background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.11);border-radius:18px;padding:18px}.how b{color:#f2c14e}.how p{color:#c9c2b4;line-height:1.45;margin:7px 0 0}
+form,.card{background:rgba(24,30,45,.92);border:1px solid #303a52;border-radius:22px;padding:22px;box-shadow:0 18px 50px rgba(0,0,0,.22)}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;align-items:end}label{display:block;color:#c9c2b4;margin:0 0 6px;font-size:14px}
+input{width:100%;padding:13px;border-radius:12px;border:1px solid #46516a;background:#101625;color:white;font:inherit}
+button{background:#f2c14e;color:#17130a;border:0;border-radius:999px;padding:13px 18px;font-weight:900;cursor:pointer;font:inherit}button.secondary{background:transparent;color:#f6f1e7;border:1px solid #46516a}button:hover{filter:brightness(1.07)}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:24px 0 6px}.toolbar button{padding:9px 14px}.toolbar button.active{background:#8fd3ff}.summary{color:#d6cfbf;margin-left:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:16px;margin-top:16px}.card{margin:0}.top{display:flex;justify-content:space-between;gap:16px;align-items:start}
+.score{font-size:46px;color:#f2c14e;font-weight:950;line-height:1}.verdict{font-weight:900}.pursue{color:#7ee2a8}.consider{color:#f2c14e}.skip{color:#ff9d8a}
+.meta{color:#c9c2b4;line-height:1.55}.small{color:#aeb6c6;font-size:14px;line-height:1.5}.warn{color:#ffb4a2}li{margin:6px 0;color:#e7e0d2}a{color:#8fd3ff;font-weight:700}
+.pill{display:inline-block;border:1px solid #46516a;border-radius:999px;padding:3px 8px;margin:2px 3px 2px 0;color:#c9c2b4;font-size:12px}.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:16px}.actions button{padding:10px 14px}
+footer{color:#aeb6c6;margin-top:34px;line-height:1.6}details{margin-top:14px}summary{cursor:pointer;color:#8fd3ff;font-weight:700}
+@media(max-width:640px){main{padding-top:30px}.summary{margin-left:0;width:100%}}
 </style></head><body><main>
-<span class="badge">A personal agent on a Fly.io Sprite</span>
-<h1>Opportunity Scout</h1>
-<p class="lede">Tell it who you are and what you refuse to pay for. It searches through a Sprites connector, rejects bad fits, ranks what remains, and leaves publishing and submission to the human.</p>
+<span class="badge">✦ A personal agent living on a Fly.io Sprite</span>
+<h1>Opportunity<br>Scout</h1>
+<p class="lede">Tell it who you are and what you refuse to pay for. It searches through the Tavily Sprites connector, rejects bad fits, ranks what remains, explains itself, and leaves publishing and submission to the human.</p>
+<section class="how">
+<div><b>1 · Search safely</b><p>Tavily runs through the Sprites gateway. The credential never enters this Sprite.</p></div>
+<div><b>2 · Reject bad fits</b><p>Entry fees, tiny prizes, impossible deadlines and weak skill matches lose points.</p></div>
+<div><b>3 · Human decides</b><p>Approve or skip each lead. The decision persists on the Sprite; the agent never submits alone.</p></div>
+</section>
 <form id="profile">
-<label>Your role</label><input name="role" value="vocational college student">
-<label>Skills</label><input name="skills" value="JavaWeb, Linux, MySQL, Python, web apps">
-<label>Maximum entry fee (USD)</label><input name="max_entry_fee_usd" type="number" min="0" step="0.01" value="0">
-<label>Hours available each week</label><input name="hours_per_week" type="number" min="1" value="8">
+<div><label>Your role</label><input name="role" value="vocational college student"></div>
+<div><label>Skills</label><input name="skills" value="JavaWeb, Linux, MySQL, Python, web apps"></div>
+<div><label>Maximum entry fee (USD)</label><input name="max_entry_fee_usd" type="number" min="0" step="0.01" value="0"></div>
+<div><label>Hours available each week</label><input name="hours_per_week" type="number" min="1" value="8"></div>
 <button>Scout opportunities</button>
 </form>
-<p id="status" class="small"></p><section id="results" class="grid"></section>
+<div class="toolbar" id="filters">
+<button data-filter="All" class="active">All</button><button data-filter="Pursue">Pursue</button><button data-filter="Consider">Consider</button><button data-filter="Skip">Skip</button>
+<span class="summary" id="summary"></span>
+</div>
+<p id="status" class="small">Waking the Sprite and checking the connector…</p>
+<section id="results" class="grid"></section>
+<footer>Built for Fly.io Hack-mas. Live results are cached for six hours to protect search credits. Always verify eligibility, deadline and prize on the official page before applying.</footer>
 <script>
-const form=document.querySelector('#profile'),results=document.querySelector('#results'),status=document.querySelector('#status');
+const form=document.querySelector('#profile'),results=document.querySelector('#results'),statusEl=document.querySelector('#status'),summaryEl=document.querySelector('#summary');
+let payload=null,filter='All';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function run(event){if(event)event.preventDefault();status.textContent='Scouting…';
- const data=Object.fromEntries(new FormData(form));data.max_entry_fee_usd=Number(data.max_entry_fee_usd);data.hours_per_week=Number(data.hours_per_week);
- const response=await fetch('/api/scout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
- const payload=await response.json();status.textContent=`Mode: ${payload.mode}. Connector: ${payload.connector_status}.`;
- results.innerHTML=payload.opportunities.map(item=>`<article class="card"><div class="score">${item.score}</div>
- <h2>${esc(item.title)}</h2><p><strong>${esc(item.verdict)}</strong> · $${item.prize_usd} · deadline ${esc(item.deadline||'verify')} (${item.days_left} days)</p>
+function deadlineText(item){if(!item.deadline)return 'deadline: verify';if(item.days_left===null)return `deadline ${item.deadline}`;if(item.days_left<0)return `deadline ${item.deadline} (passed)`;return `deadline ${item.deadline} (${item.days_left} days)`}
+function render(){if(!payload)return;const items=payload.opportunities.filter(item=>filter==='All'||item.verdict===filter);
+ summaryEl.textContent=`${payload.summary.pursue} pursue · ${payload.summary.consider} consider · ${payload.summary.skip} skip`;
+ results.innerHTML=items.map(item=>`<article class="card"><div class="top"><div><div class="verdict ${item.verdict.toLowerCase()}">${esc(item.verdict)}</div><h2>${esc(item.title)}</h2></div><div class="score">${item.score}</div></div>
+ <p class="meta"><strong>$${Number(item.prize_usd).toLocaleString()}</strong> prize · ${esc(deadlineText(item))}<br>${item.entry_fee_usd<0?'Entry fee unverified':`Entry fee $${item.entry_fee_usd}`} · about ${item.effort_hours}h effort</p>
+ <p><span class="pill">${esc(item.source)}</span><span class="pill">${esc(item.confidence)} confidence</span><span class="pill">${esc(item.eligibility)}</span></p>
  <p class="small">${esc(item.notes||'')}</p><ul>${item.reasons.map(r=>`<li>${esc(r)}</li>`).join('')}</ul>
  ${item.warnings.map(w=>`<p class="warn">⚠ ${esc(w)}</p>`).join('')}
- <p><a href="${esc(item.url)}" target="_blank" rel="noreferrer">Official/source page</a></p>
- <button onclick="decide('${encodeURIComponent(item.url)}','approved')">Approve</button>
- <button onclick="decide('${encodeURIComponent(item.url)}','skipped')">Skip</button>
- <p class="small">Decision: ${esc(item.decision)}</p></article>`).join('');}
-async function decide(url,decision){await fetch('/api/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:decodeURIComponent(url),decision})});run();}
+ <details><summary>Next-step checklist</summary><ol>${item.checklist.map(step=>`<li>${esc(step)}</li>`).join('')}</ol></details>
+ <p><a href="${esc(item.url)}" target="_blank" rel="noreferrer">Official/source page ↗</a></p>
+ <div class="actions"><button onclick="decide('${encodeURIComponent(item.url)}','approved')">Approve</button>
+ <button class="secondary" onclick="decide('${encodeURIComponent(item.url)}','skipped')">Skip</button></div>
+ <p class="small" data-decision="${esc(item.url)}">Decision: ${esc(item.decision)}</p></article>`).join('')||'<p class="small">No opportunities in this group.</p>';}
+async function run(event){if(event)event.preventDefault();statusEl.textContent='Scouting through the Tavily connector…';
+ const data=Object.fromEntries(new FormData(form));data.max_entry_fee_usd=Number(data.max_entry_fee_usd);data.hours_per_week=Number(data.hours_per_week);
+ try{const response=await fetch('/api/scout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});payload=await response.json();
+ statusEl.textContent=`Mode: ${payload.mode}. Connector: ${payload.connector_status}. Top pick: ${payload.summary.top_pick}.`;render();}
+ catch(error){statusEl.textContent='The Sprite could not finish scouting. Please try again.'}}
+async function decide(url,decision){const decoded=decodeURIComponent(url);await fetch('/api/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:decoded,decision})});
+ const item=payload.opportunities.find(entry=>entry.url===decoded);if(item)item.decision=decision;render();}
+document.querySelector('#filters').addEventListener('click',event=>{if(event.target.tagName!=='BUTTON')return;filter=event.target.dataset.filter;
+ document.querySelectorAll('#filters button').forEach(button=>button.classList.toggle('active',button===event.target));render();});
 form.addEventListener('submit',run);run();
 </script></main></body></html>"""
 
