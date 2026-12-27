@@ -99,6 +99,54 @@ SAMPLES = [
         source="curated",
         notes="Small prize pool and an entry fee: a useful negative example.",
     ),
+    Opportunity(
+        title="HackOut! 2027",
+        url="https://hackout-branchout.devpost.com/",
+        prize_usd=1000,
+        deadline="2027-02-01",
+        entry_fee_usd=0,
+        eligibility="high school only, teams of 2-4",
+        effort_hours=24,
+        skills="web apps, Python, presentation",
+        source="curated",
+        notes="Verified 2026-12-28: $3,000 total cash prizes, but only high-school students aged 13-18 in teams of 2-4; registration closes 2027-01-01 EST.",
+    ),
+    Opportunity(
+        title="SunnyHacks Jan 2027",
+        url="https://sunnyhacks-jan-2027.devpost.com/",
+        prize_usd=0,
+        deadline="2027-02-01",
+        entry_fee_usd=0,
+        eligibility="students aged 13+",
+        effort_hours=16,
+        skills="web apps, Python, AI agents",
+        source="curated",
+        notes="Verified 2026-12-28: free online student hackathon, but prizes are non-cash memberships, credits and scholarships; submissions due 2027-01-31 PT.",
+    ),
+    Opportunity(
+        title="Code for Humanity",
+        url="https://code-for-humanity.devpost.com/",
+        prize_usd=0,
+        deadline="2027-01-15",
+        entry_fee_usd=0,
+        eligibility="students and developers worldwide",
+        effort_hours=16,
+        skills="web apps, Python, AI agents",
+        source="curated",
+        notes="Verified 2026-12-28: free global online hackathon with five non-cash prizes and participation certificates; no cash prize pool.",
+    ),
+    Opportunity(
+        title="ForgeHacks December 2026",
+        url="https://forgehacks-december-2026.devpost.com/",
+        prize_usd=93,
+        deadline="2026-12-27",
+        entry_fee_usd=0,
+        eligibility="submissions closed; current students worldwide",
+        effort_hours=20,
+        skills="web apps, Python, AI agents",
+        source="curated",
+        notes="Verified 2026-12-28: submissions already closed; advertised prize value is mostly sponsor credits, with only $93 cash for first place.",
+    ),
 ]
 
 
@@ -153,6 +201,9 @@ def score(opportunity: Opportunity, profile: Profile, today: date | None = None)
         reasons.append(f"worthwhile prize (${opportunity.prize_usd:g})")
     elif opportunity.prize_usd >= 100:
         points += 8
+    elif opportunity.prize_usd == 0:
+        points -= 8
+        warnings.append("no cash prize; portfolio value only")
     else:
         points -= 8
         warnings.append("prize is too small for the effort")
@@ -174,7 +225,13 @@ def score(opportunity: Opportunity, profile: Profile, today: date | None = None)
         warnings.append("likely too much work for the available time")
 
     eligibility = opportunity.eligibility.lower()
-    if any(word in eligibility for word in ("student", "developer", "open", "adult", "everywhere")):
+    if "submissions closed" in eligibility:
+        points -= 70
+        warnings.append("submissions are already closed")
+    if "high school only" in eligibility and "high school" not in profile.role.lower():
+        points -= 70
+        warnings.append("likely ineligible: high-school students only")
+    elif any(word in eligibility for word in ("student", "developer", "open", "adult", "everywhere")):
         points += 8
         reasons.append("eligibility looks plausible; verify before applying")
 
@@ -359,7 +416,8 @@ def scout(profile: Profile) -> dict:
     opportunities = [*live, *SAMPLES] if live else SAMPLES
     unique: dict[str, Opportunity] = {}
     for item in opportunities:
-        key = re.sub(r"[^a-z0-9]+", " ", item.title.lower()).strip()[:64] or item.url
+        words = re.sub(r"[^a-z0-9]+", " ", item.title.lower()).split()
+        key = " ".join(words[:2]) or item.url
         existing = unique.get(key)
         if existing is None or (existing.source != "curated" and item.source == "curated"):
             unique[key] = item
