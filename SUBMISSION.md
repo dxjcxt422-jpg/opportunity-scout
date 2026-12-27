@@ -54,4 +54,4 @@ Code: https://github.com/dxjcxt422-jpg/opportunity-scout
 - [x] Live search verified, or sample mode clearly disclosed
 - [x] GitHub repository is public and README is current
 - [x] Social demo posted and tags @flydotio: https://x.com/dxjcxt/status/2137241912587510154
-- [ ] Code link, demo link and description submitted before 2027-01-02 16:00 Asia/Shanghai
+- [x] Code link, demo link and description submitted on 2026-12-28; form confirmed "response recorded"
